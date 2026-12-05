@@ -99,6 +99,7 @@ export function createBYOK(config: BYOKConfig) {
     onSave?: (provider: string, key: string, model: string) => void;
     onCancel?: () => void;
   } = {}): SettingsUI {
+    const currentFirstRun = firstRun;
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer);
       retryTimer = undefined;
@@ -108,14 +109,18 @@ export function createBYOK(config: BYOKConfig) {
       document.querySelector("byok-settings")?.remove();
       modal = document.createElement("byok-settings") as SettingsUI;
       document.body.appendChild(modal);
-      modal.init(config, keyManager, firstRun ? {
+      modal.init(config, keyManager, currentFirstRun ? {
         ...options,
         onSave: (provider, key, model) => {
-          finishFirstRun?.(false);
+          if (firstRun === currentFirstRun) finishFirstRun?.(false);
           options.onSave?.(provider, key, model);
         },
         onCancel: () => {
-          retryTimer = setTimeout(() => retryFirstRun?.(), 100);
+          if (firstRun === currentFirstRun) {
+            retryTimer = setTimeout(() => {
+              if (firstRun === currentFirstRun) retryFirstRun?.();
+            }, 100);
+          }
           options.onCancel?.();
         },
       } : options);
