@@ -87,6 +87,11 @@ export const PROVIDERS = {
  */
 export function createBYOK(config: BYOKConfig) {
   const keyManager = new KeyManager(config.projectId);
+  let firstRun: Promise<boolean> | undefined;
+  let finishFirstRun: ((value: boolean) => void) | undefined;
+  let failFirstRun: ((reason: unknown) => void) | undefined;
+  let retryFirstRun: (() => void) | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Open the settings modal programmatically. */
   function openSettings(options: {
@@ -94,26 +99,79 @@ export function createBYOK(config: BYOKConfig) {
     onSave?: (provider: string, key: string, model: string) => void;
     onCancel?: () => void;
   } = {}): SettingsUI {
-    document.querySelector("byok-settings")?.remove();
-    const modal = document.createElement("byok-settings") as SettingsUI;
-    document.body.appendChild(modal);
-    modal.init(config, keyManager, options);
-    return modal;
+    const currentFirstRun = firstRun;
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+    let modal: SettingsUI | undefined;
+    try {
+      document.querySelector("byok-settings")?.remove();
+      modal = document.createElement("byok-settings") as SettingsUI;
+      document.body.appendChild(modal);
+      modal.init(config, keyManager, currentFirstRun ? {
+        ...options,
+        onSave: (provider, key, model) => {
+          if (firstRun === currentFirstRun) finishFirstRun?.(false);
+          options.onSave?.(provider, key, model);
+        },
+        onCancel: () => {
+          if (firstRun === currentFirstRun) {
+            retryTimer = setTimeout(() => {
+              if (firstRun === currentFirstRun) retryFirstRun?.();
+            }, 100);
+          }
+          options.onCancel?.();
+        },
+      } : options);
+      return modal;
+    } catch (error) {
+      modal?.remove();
+      failFirstRun?.(error);
+      throw error;
+    }
   }
 
-
   function guardFirstRun(): Promise<boolean> {
+    if (firstRun) return firstRun;
     if (keyManager.isConfigured()) return Promise.resolve(true);
 
-    return new Promise((resolve) => {
-      openSettings({
-        isFirstRun: true,
-        onSave: () => resolve(false),
-        onCancel: () => {
-          setTimeout(() => guardFirstRun().then(resolve), 100);
-        },
-      });
+    let resolveFirstRun!: (value: boolean) => void;
+    let rejectFirstRun!: (reason: unknown) => void;
+    const pending = new Promise<boolean>((resolve, reject) => {
+      resolveFirstRun = resolve;
+      rejectFirstRun = reject;
     });
+    firstRun = pending;
+    const clearFirstRun = () => {
+      firstRun = undefined;
+      finishFirstRun = undefined;
+      failFirstRun = undefined;
+      retryFirstRun = undefined;
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      retryTimer = undefined;
+    };
+    finishFirstRun = (value) => {
+      clearFirstRun();
+      resolveFirstRun(value);
+    };
+    failFirstRun = (reason) => {
+      clearFirstRun();
+      rejectFirstRun(reason);
+    };
+    retryFirstRun = () => {
+      try {
+        if (keyManager.isConfigured()) {
+          finishFirstRun?.(true);
+          return;
+        }
+        openSettings({ isFirstRun: true });
+      } catch (error) {
+        failFirstRun?.(error);
+      }
+    };
+    retryFirstRun();
+    return pending;
   }
 
   
