@@ -14,7 +14,7 @@
     "dev": "tsc --watch"
   },
   "devDependencies": {
-    "jsdom": "^29.1.1",
+    "jsdom": "^26.1.0",
     "tsx": "^4.23.15",
     "typescript": "^5.5.0"
   }
