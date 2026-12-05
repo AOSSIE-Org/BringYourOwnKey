@@ -102,18 +102,33 @@ export function createBYOK(config: BYOKConfig) {
   }
 
 
+  let firstRun: Promise<boolean> | undefined;
+
   function guardFirstRun(): Promise<boolean> {
+    if (firstRun) return firstRun;
     if (keyManager.isConfigured()) return Promise.resolve(true);
 
-    return new Promise((resolve) => {
-      openSettings({
-        isFirstRun: true,
-        onSave: () => resolve(false),
-        onCancel: () => {
-          setTimeout(() => guardFirstRun().then(resolve), 100);
-        },
-      });
+    firstRun = new Promise((resolve) => {
+      const showFirstRun = () => {
+        if (keyManager.isConfigured()) {
+          firstRun = undefined;
+          resolve(true);
+          return;
+        }
+        openSettings({
+          isFirstRun: true,
+          onSave: () => {
+            firstRun = undefined;
+            resolve(false);
+          },
+          onCancel: () => {
+            setTimeout(showFirstRun, 100);
+          },
+        });
+      };
+      showFirstRun();
     });
+    return firstRun;
   }
 
   
